@@ -8,13 +8,14 @@ import java.util.Optional;
  * can live in another system. Every method is a single atomic operation:
  *
  * <pre>
- * method        JPA store (this repo)                      DynamoDB adapter (planned)
- * tryCreate     INSERT; duplicate primary key -> false      PutItem, ConditionExpression attribute_not_exists(pk)
+ * method        JpaIdempotencyStore                         DynamoDbIdempotencyStore
+ * tryCreate     INSERT; duplicate primary key -> false      PutItem if attribute_not_exists(pk); condition fails -> false
  * find          SELECT by primary key                       GetItem, ConsistentRead = true
- * tryTakeOver   UPDATE ... WHERE locked_until = :expected   UpdateItem, ConditionExpression lockedUntil = :expected
- * complete      UPDATE status, response_body                UpdateItem
+ * tryTakeOver   UPDATE ... WHERE status = 'IN_PROGRESS'     UpdateItem if status = IN_PROGRESS AND lockedUntil = :expected
+ *                 AND locked_until = :expected
+ * complete      UPDATE status, response_body                UpdateItem if attribute_exists(pk)
  * delete        DELETE by primary key                       DeleteItem
- * (expiry)      scheduled purge on expires_at              native TTL attribute
+ * (expiry)      scheduled purge on expires_at              TTL attribute expiresAt (epoch seconds)
  * </pre>
  */
 public interface IdempotencyStore {

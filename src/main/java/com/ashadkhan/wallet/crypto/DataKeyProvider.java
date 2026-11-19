@@ -7,7 +7,7 @@ package com.ashadkhan.wallet.crypto;
  *   <li>{@link #decryptDataKey(byte[], String)} = KMS {@code Decrypt(CiphertextBlob)}</li>
  * </ul>
  * {@link LocalDataKeyProvider} implements them with a master key from configuration (development and
- * tests). The planned KMS adapter calls the real API, so the master key never leaves KMS and every
+ * tests). {@link KmsDataKeyProvider} calls the real API, so the master key never leaves KMS and every
  * use of it is authorised by IAM and logged in CloudTrail.
  */
 public interface DataKeyProvider {

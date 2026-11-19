@@ -6,7 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /**
- * @param store which {@link IdempotencyStore} to use ("jpa"; a DynamoDB adapter is planned)
+ * @param store which {@link IdempotencyStore} to use: "jpa" (default) or "dynamodb"
  * @param lease how long an in-flight request owns its key before a retry may take it over
  * @param ttl   how long a completed response is kept for replay
  */

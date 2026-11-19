@@ -22,7 +22,25 @@
         <springdoc.version>2.8.17</springdoc.version>
         <jedis-mock.version>1.1.21</jedis-mock.version>
         <jacoco.version>0.8.13</jacoco.version>
+        <aws-sdk.version>2.57.8</aws-sdk.version>
+        <!-- The versions the AWS SDK's default HTTP client (apache5-client) declares; Spring Boot's dependency
+             management would otherwise downgrade them to 5.5.x / 5.3.x. Nothing else in the service uses them. -->
+        <httpclient5.version>5.6.4</httpclient5.version>
+        <httpcore5.version>5.4.3</httpcore5.version>
     </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- One version for every AWS SDK for Java v2 module -->
+            <dependency>
+                <groupId>software.amazon.awssdk</groupId>
+                <artifactId>bom</artifactId>
+                <version>${aws-sdk.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
         <dependency>
@@ -57,6 +75,21 @@
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
             <version>${springdoc.version}</version>
+        </dependency>
+
+        <!-- AWS adapters, each off unless its switch is set: wallet.idempotency.store=dynamodb,
+             wallet.events.publisher=sns, wallet.crypto.provider=kms (or the 'aws' profile). -->
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>dynamodb</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>sns</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>kms</artifactId>
         </dependency>
 
         <dependency>

@@ -9,7 +9,7 @@ requests are retried, run concurrently, or fail halfway.
 |---|---|
 | **Design docs** | [High-level design](docs/HLD.md) · [Low-level design](docs/LLD.md) · [Design Q&A](docs/DESIGN-QA.md) |
 | **Stack** | Java 17, Spring Boot 3.5, Spring Data JPA, MySQL 8.4 (H2 in tests), Redis 7.4, Flyway, Micrometer, springdoc |
-| **Tests** | 102 tests, 91 % line coverage, no Docker needed |
+| **Tests** | 131 service tests (92 % line coverage) + 19 alert-Lambda tests; no Docker or AWS account needed |
 | **Measured** | ~2,800–4,100 transfers/s warm, p99 48–86 ms, on one laptop instance ([details](load-test/RESULTS.md)) |
 
 ## What it does
@@ -20,18 +20,24 @@ requests are retried, run concurrently, or fail halfway.
   with jittered retries, escalating to `SELECT … FOR UPDATE` for hot wallets; a database `CHECK`
   constraint backs up the domain rule.
 - **Idempotency keys** — `POST /transfers` and `POST /payments` require an `Idempotency-Key`; a retry
-  replays the original response and never charges twice. The key store is an interface (JPA now;
-  DynamoDB planned), and a unique ledger reference is the backstop.
+  replays the original response and never charges twice. The key store is an interface with a JPA
+  implementation and a DynamoDB one (conditional writes, TTL); a unique ledger reference is the backstop.
 - **UPI, card and wallet payments via Strategy + Factory** — one class per method; the factory fails
   at startup if a method has no strategy. External calls happen outside database transactions.
 - **Card vault with envelope encryption** — AES-256-GCM with a fresh data key per card, wrapped by a
-  master key behind a KMS-shaped interface; the CVV is never stored.
+  master key in AWS KMS (`GenerateDataKey` / `Decrypt`) or, locally, a development key; the CVV is
+  never stored.
 - **Per-user rate limiting** — token bucket in Redis, updated atomically by a Lua script; in-memory
   version for tests. `429` with `Retry-After`; fails open if Redis is down.
 - **Async events with a transactional outbox** — events are written in the same transaction as the
-  money movement and published by a relay (log publisher now; SNS → SQS → Lambda planned).
+  money movement and published by a relay to SNS (a log publisher locally). An SQS-triggered Lambda
+  ([`alert-lambda/`](alert-lambda/README.md)) turns them into alerts and drops duplicate event ids.
 - **Read-replica routing** — read-only transactions (statements) go to a replica; the money path
   always uses the primary.
+- **AWS adapters switched by configuration** — DynamoDB, SNS and KMS implementations (AWS SDK for
+  Java v2) behind the same interfaces as the local ones; `--spring.profiles.active=aws` turns them
+  on. Tested without an AWS account (mocked clients, plus real SDK calls to a local HTTP stub); not
+  deployed.
 
 ## Architecture
 
@@ -47,12 +53,12 @@ flowchart LR
         relay["Outbox relay"]
     end
     rl --> redis[("Redis<br/>token buckets")]
-    idem --> keys[("Idempotency keys<br/>MySQL now, DynamoDB planned")]
+    idem --> keys[("Idempotency keys<br/>MySQL or DynamoDB")]
     ledger -->|"ACID, money path"| primary[("MySQL primary")]
     api -->|"statements"| replica[("Read replica")]
     relay --> primary
-    relay --> bus["Event publisher<br/>log now, SNS planned"]
-    bus -.-> lambda["SQS + Lambda alerts<br/>(planned)"]
+    relay --> bus["Event publisher<br/>SNS (log locally)"]
+    bus -.-> lambda["SQS + Lambda alerts<br/>(alert-lambda/)"]
     svc --> psp["UPI / card gateways<br/>(simulated)"]
 ```
 
@@ -101,6 +107,17 @@ docker compose up -d          # MySQL 8.4 and Redis 7.4
 
 Then open **http://localhost:8080/swagger-ui.html**.
 
+### With the AWS adapters (needs an AWS account; not run here)
+
+```bash
+export WALLET_EVENTS_TOPIC_ARN=arn:aws:sns:ap-south-1:<account>:wallet-events
+export WALLET_KMS_KEY_ID=alias/wallet-card-vault          # region and credentials: the SDK's default chain
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local,aws  # H2 + DynamoDB keys, SNS events, KMS data keys
+```
+
+The DynamoDB table `wallet-idempotency-keys` needs partition key `pk` (String) and TTL on
+`expiresAt`; the IAM permissions are in [HLD §11](docs/HLD.md#11-security).
+
 ### Try it
 
 `X-User-Id` stands in for the JWT that API Gateway validates in production.
@@ -136,12 +153,15 @@ with `{"method":"CARD","cardId":…,"cvv":"123",…}`.
 ## Tests
 
 ```bash
-./mvnw test        # 102 tests; coverage report in target/site/jacoco/index.html
+./mvnw test                         # 131 tests; coverage report in target/site/jacoco/index.html
+./mvnw -f alert-lambda/pom.xml test  # 19 tests for the alert Lambda
 ```
 
 No Docker or external services: JPA tests use H2 in MySQL mode with the real Flyway migrations, and
 the Redis rate limiter's Lua script runs against [jedis-mock](https://github.com/fppt/jedis-mock), a
-Redis server written in Java. What each test class proves: [LLD §15](docs/LLD.md#15-testing-strategy).
+Redis server written in Java. No AWS account either: the DynamoDB, SNS and KMS adapters are tested
+against mocked SDK clients, and also through the real SDK against a local HTTP stub that checks the
+wire format and error parsing. What each test class proves: [LLD §15](docs/LLD.md#15-testing-strategy).
 
 ## Load test
 
@@ -166,9 +186,14 @@ src/main/java/com/ashadkhan/wallet/
   customer/      sign-up                      common/ config/  errors, retry executor, replica routing
 src/main/resources/db/migration/   Flyway schema (V1–V4)
 src/main/resources/ratelimit/      token_bucket.lua
+alert-lambda/                      SQS-triggered Lambda: alerts from wallet events (separate Maven project)
 load-test/                         LoadTest.java and RESULTS.md
 docs/                              HLD.md, LLD.md, DESIGN-QA.md
 ```
+
+The AWS adapters live next to the local implementations they replace: `DynamoDbIdempotencyStore` in
+`idempotency/`, `SnsEventPublisher` in `outbox/`, `KmsDataKeyProvider` in `crypto/`; the SDK clients
+are created in `config/AwsConfig`.
 
 ## Status
 
@@ -177,8 +202,9 @@ docs/                              HLD.md, LLD.md, DESIGN-QA.md
 | Wallets, transfers, balance, statements; double-entry ledger; optimistic locking + escalation; indexes | Implemented and tested |
 | Idempotency keys (JPA store), UPI/card/wallet payments (Strategy/Factory), card vault encryption | Implemented and tested |
 | Redis token-bucket rate limiter, transactional outbox + relay, read-replica routing, metrics | Implemented and tested |
-| DynamoDB idempotency adapter, SNS publisher, KMS key provider, Lambda alert consumer | Designed (interfaces in place), not built |
-| AWS deployment: VPC, API Gateway, ALB, EC2 Auto Scaling, RDS Multi-AZ + replica, ElastiCache, IAM, CloudWatch alarms | Designed ([HLD](docs/HLD.md)), not deployed |
+| DynamoDB idempotency store, SNS event publisher, KMS data-key provider (AWS SDK for Java v2) | Implemented and tested (mocked SDK clients + real SDK calls to a local HTTP stub); **not deployed**, never run against AWS |
+| Lambda alert consumer ([`alert-lambda/`](alert-lambda/README.md)) | Implemented and tested; **not deployed**; alerts are logged, not yet sent by SES / SMS |
+| AWS deployment: VPC, API Gateway, ALB, EC2 Auto Scaling, RDS Multi-AZ + replica, ElastiCache, DynamoDB tables, SNS/SQS, IAM, CloudWatch alarms | Designed ([HLD](docs/HLD.md)), not deployed |
 | Real UPI PSP / card acquirer, payment reconciliation job, settlement-account sharding | Future work |
 
 ## Troubleshooting

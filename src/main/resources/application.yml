@@ -51,14 +51,18 @@ wallet:
   retry:
     max-attempts: 10            # optimistic-lock retries per money movement
   idempotency:
-    store: jpa                  # jpa | (dynamodb: planned adapter)
+    store: jpa                  # jpa | dynamodb (DynamoDbIdempotencyStore)
     lease: 30s                  # how long an in-flight request owns its key before another may take over
     ttl: 24h                    # how long a completed response is replayed
+    dynamodb:
+      table: ${WALLET_IDEMPOTENCY_TABLE:wallet-idempotency-keys}  # partition key "pk" (S), TTL attribute "expiresAt"
   crypto:
-    provider: local             # local | (kms: planned adapter, master key stays in AWS KMS)
+    provider: local             # local | kms (KmsDataKeyProvider: the master key stays in AWS KMS)
     # DEVELOPMENT-ONLY master key (base64, 256-bit). Override with WALLET_MASTER_KEY; in AWS use KMS.
     local-master-key: ${WALLET_MASTER_KEY:1QN5lCkQAMHdOQiIBd5faJumnfvknIZEoh30xPD+lIs=}
     local-master-key-id: ${WALLET_MASTER_KEY_ID:local-dev-key-v1}
+    kms:
+      key-id: ${WALLET_KMS_KEY_ID:}   # required with provider kms: key ARN or alias, e.g. alias/wallet-card-vault
   rate-limit:
     enabled: true
     store: redis                # redis (shared by all instances) | memory (single instance)
@@ -71,7 +75,16 @@ wallet:
       enabled: true
       interval-ms: 500
   events:
-    publisher: log              # log | (sns: planned adapter)
+    publisher: log              # log | sns (SnsEventPublisher)
+    sns:
+      topic-arn: ${WALLET_EVENTS_TOPIC_ARN:}  # required with publisher sns
+  # AWS SDK clients, created only for the adapters switched on above (or by the 'aws' profile).
+  # Credentials always come from the SDK's default chain (the instance role in AWS), never from here.
+  aws:
+    # region: ap-south-1                   # unset: the SDK's default chain (AWS_REGION, then instance metadata)
+    # endpoint: http://localhost:4566      # unset in AWS; points every client at an emulator such as LocalStack
+    api-call-attempt-timeout: 500ms         # one HTTP attempt
+    api-call-timeout: 2s                    # the whole call, SDK retries included
   # Read replica (off unless set). Setting it routes @Transactional(readOnly = true) to the replica:
   # datasource.replica.url: jdbc:mysql://<rds-read-replica-endpoint>:3306/wallet
   # (also accepted: WALLET_DATASOURCE_REPLICA_URL as an environment variable)
