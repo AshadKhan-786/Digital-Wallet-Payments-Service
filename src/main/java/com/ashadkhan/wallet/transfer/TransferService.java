@@ -32,7 +32,7 @@ public class TransferService {
     private final LedgerTransactionRepository transactions;
     private final LedgerService ledger;
     private final RetryingTransactionExecutor retryingTx;
-    private final TransactionTemplate readOnlyTx;
+    private final TransactionTemplate primaryTx;
 
     public TransferService(AccountRepository accounts, LedgerTransactionRepository transactions, LedgerService ledger,
                            RetryingTransactionExecutor retryingTx, PlatformTransactionManager transactionManager) {
@@ -40,8 +40,9 @@ public class TransferService {
         this.transactions = transactions;
         this.ledger = ledger;
         this.retryingTx = retryingTx;
-        this.readOnlyTx = new TransactionTemplate(transactionManager);
-        this.readOnlyTx.setReadOnly(true);
+        // Not read-only on purpose: read-only transactions may be routed to a lagging replica, and
+        // this read must see a transfer that another request committed a moment ago.
+        this.primaryTx = new TransactionTemplate(transactionManager);
     }
 
     /** Not @Transactional: each retry attempt needs its own transaction (see RetryingTransactionExecutor). */
@@ -57,7 +58,7 @@ public class TransferService {
                     .orElseGet(() -> post(customerId, reference, request, lockMode)));
         } catch (DataIntegrityViolationException e) {
             // A concurrent request with the same reference committed first; return its result.
-            return readOnlyTx.execute(status -> transactions.findByReference(reference).map(TransferResponse::from))
+            return primaryTx.execute(status -> transactions.findByReference(reference).map(TransferResponse::from))
                     .orElseThrow(() -> e);
         }
     }
