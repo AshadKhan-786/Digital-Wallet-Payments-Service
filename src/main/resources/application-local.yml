@@ -1,5 +1,5 @@
-# Runs the service with no MySQL and no Redis: in-memory H2 in MySQL mode.
-# Data is lost on restart. H2 console: http://localhost:8080/h2-console (JDBC URL below, user sa).
+# Runs the service with no MySQL and no Redis: in-memory H2 in MySQL mode and an in-memory rate
+# limiter. Data is lost on restart. H2 console: http://localhost:8080/h2-console (JDBC URL below, user sa).
 spring:
   datasource:
     url: jdbc:h2:mem:wallet;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000
@@ -11,3 +11,11 @@ spring:
   jpa:
     hibernate:
       ddl-auto: validate
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
+
+wallet:
+  rate-limit:
+    store: memory

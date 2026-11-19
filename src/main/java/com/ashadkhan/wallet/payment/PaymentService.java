@@ -15,6 +15,7 @@ import com.ashadkhan.wallet.ledger.LedgerService;
 import com.ashadkhan.wallet.ledger.LedgerTransaction;
 import com.ashadkhan.wallet.ledger.Posting;
 import com.ashadkhan.wallet.ledger.TransactionType;
+import com.ashadkhan.wallet.outbox.OutboxWriter;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -39,17 +40,19 @@ public class PaymentService {
     private final LedgerService ledger;
     private final PaymentStrategyFactory strategies;
     private final RetryingTransactionExecutor retryingTx;
+    private final OutboxWriter outbox;
     private final TransactionTemplate tx;
     private final Clock clock;
 
     public PaymentService(PaymentRepository payments, AccountRepository accounts, LedgerService ledger,
                           PaymentStrategyFactory strategies, RetryingTransactionExecutor retryingTx,
-                          PlatformTransactionManager transactionManager, Clock clock) {
+                          OutboxWriter outbox, PlatformTransactionManager transactionManager, Clock clock) {
         this.payments = payments;
         this.accounts = accounts;
         this.ledger = ledger;
         this.strategies = strategies;
         this.retryingTx = retryingTx;
+        this.outbox = outbox;
         this.tx = new TransactionTemplate(transactionManager); // read-write: always the primary database
         this.clock = clock;
     }
@@ -91,6 +94,7 @@ public class PaymentService {
                         source.accountId(), request.destinationWalletId(), request.amount(), request.currency(),
                         describe(request)), lockMode);
                 payment.succeed(source, posted.getId(), clock.instant());
+                recordEvent(payment);
                 return PaymentResponse.from(payment);
             });
         } catch (ApiException e) {
@@ -128,8 +132,15 @@ public class PaymentService {
         return retryingTx.execute(() -> {
             Payment payment = payments.findById(paymentId).orElseThrow();
             outcome.accept(payment);
+            recordEvent(payment);
             return PaymentResponse.from(payment);
         });
+    }
+
+    /** In the same transaction as the status change: PAYMENT_SUCCEEDED or PAYMENT_FAILED. */
+    private void recordEvent(Payment payment) {
+        PaymentCompletedEvent event = PaymentCompletedEvent.from(payment);
+        outbox.append("payment", payment.getId(), event.type(), event);
     }
 
     private Optional<PaymentResponse> findByReference(String reference) {

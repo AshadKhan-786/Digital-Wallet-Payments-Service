@@ -12,6 +12,7 @@ import com.ashadkhan.wallet.ledger.LedgerTransaction;
 import com.ashadkhan.wallet.ledger.LedgerTransactionRepository;
 import com.ashadkhan.wallet.ledger.Posting;
 import com.ashadkhan.wallet.ledger.TransactionType;
+import com.ashadkhan.wallet.outbox.OutboxWriter;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -32,14 +33,17 @@ public class TransferService {
     private final LedgerTransactionRepository transactions;
     private final LedgerService ledger;
     private final RetryingTransactionExecutor retryingTx;
+    private final OutboxWriter outbox;
     private final TransactionTemplate primaryTx;
 
     public TransferService(AccountRepository accounts, LedgerTransactionRepository transactions, LedgerService ledger,
-                           RetryingTransactionExecutor retryingTx, PlatformTransactionManager transactionManager) {
+                           RetryingTransactionExecutor retryingTx, OutboxWriter outbox,
+                           PlatformTransactionManager transactionManager) {
         this.accounts = accounts;
         this.transactions = transactions;
         this.ledger = ledger;
         this.retryingTx = retryingTx;
+        this.outbox = outbox;
         // Not read-only on purpose: read-only transactions may be routed to a lagging replica, and
         // this read must see a transfer that another request committed a moment ago.
         this.primaryTx = new TransactionTemplate(transactionManager);
@@ -85,6 +89,10 @@ public class TransferService {
 
         LedgerTransaction transaction = ledger.post(new Posting(TransactionType.TRANSFER, reference,
                 from.getId(), to.getId(), request.amount(), request.currency(), request.note()), lockMode);
+        // Same database transaction as the ledger entries: the event exists only if the money moved.
+        outbox.append("transfer", transaction.getId(), TransferCompletedEvent.TYPE, new TransferCompletedEvent(
+                transaction.getId(), from.getId(), from.getCustomerId(), from.getBalance(),
+                to.getId(), to.getCustomerId(), request.amount(), request.currency(), transaction.getCreatedAt()));
         return TransferResponse.from(transaction);
     }
 

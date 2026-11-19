@@ -8,3 +8,16 @@ spring:
   jpa:
     hibernate:
       ddl-auto: validate        # fails the build if an entity does not match the Flyway schema
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
+
+wallet:
+  rate-limit:
+    store: memory
+    capacity: 100000            # effectively unlimited; RateLimitApiTest sets its own small limit
+    refill-per-second: 100000
+  outbox:
+    relay:
+      enabled: false            # tests call OutboxRelay.publishDueEvents() themselves

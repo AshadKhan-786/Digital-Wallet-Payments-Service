@@ -20,6 +20,13 @@ spring:
           time_zone: UTC
         type:
           preferred_instant_jdbc_type: TIMESTAMP
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 200ms            # a slow Redis must not slow every request; the limiter fails open
+      repositories:
+        enabled: false          # Redis is used for rate limiting only, not as a Spring Data store
 
 server:
   shutdown: graceful
@@ -51,3 +58,19 @@ wallet:
     # DEVELOPMENT-ONLY master key (base64, 256-bit). Override with WALLET_MASTER_KEY; in AWS use KMS.
     local-master-key: ${WALLET_MASTER_KEY:1QN5lCkQAMHdOQiIBd5faJumnfvknIZEoh30xPD+lIs=}
     local-master-key-id: ${WALLET_MASTER_KEY_ID:local-dev-key-v1}
+  rate-limit:
+    enabled: true
+    store: redis                # redis (shared by all instances) | memory (single instance)
+    capacity: 20                # burst per user
+    refill-per-second: 10       # sustained requests per second per user
+  outbox:
+    batch-size: 100
+    max-attempts: 10
+    relay:
+      enabled: true
+      interval-ms: 500
+  events:
+    publisher: log              # log | (sns: planned adapter)
+  # Read replica (off unless set). Setting it routes @Transactional(readOnly = true) to the replica:
+  # datasource.replica.url: jdbc:mysql://<rds-read-replica-endpoint>:3306/wallet
+  # (also accepted: WALLET_DATASOURCE_REPLICA_URL as an environment variable)
