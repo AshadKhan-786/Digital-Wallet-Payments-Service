@@ -16,5 +16,7 @@ CREATE TABLE outbox_events (
     PRIMARY KEY (id)
 );
 
--- Relay query: WHERE status = 'PENDING' AND next_attempt_at <= now ORDER BY id
-CREATE INDEX idx_outbox_events_status_next ON outbox_events (status, next_attempt_at);
+-- Relay query: WHERE status = 'PENDING' AND next_attempt_at <= now ORDER BY next_attempt_at, id LIMIT 100.
+-- The ORDER BY matches the index, so LIMIT 100 reads 100 index entries; ordering by id alone would
+-- sort the whole backlog on every batch, and the relay would slow down exactly when it falls behind.
+CREATE INDEX idx_outbox_events_status_next ON outbox_events (status, next_attempt_at, id);

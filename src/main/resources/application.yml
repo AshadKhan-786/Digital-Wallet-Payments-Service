@@ -17,6 +17,7 @@ spring:
       hibernate:
         order_updates: true     # flush UPDATEs in primary-key order: every transaction locks rows in the same order
         jdbc:
+          batch_size: 50        # e.g. the relay marks 100 events PUBLISHED in 2 round trips, not 100
           time_zone: UTC
         type:
           preferred_instant_jdbc_type: TIMESTAMP

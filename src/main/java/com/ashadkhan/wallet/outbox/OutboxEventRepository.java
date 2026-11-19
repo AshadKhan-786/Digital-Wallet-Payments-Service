@@ -17,11 +17,15 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, Long> 
     /**
      * The next due events, oldest first, locked with {@code FOR UPDATE SKIP LOCKED} (lock timeout -2):
      * when several service instances run the relay at once, each one takes different rows instead
-     * of waiting for, or double-publishing, another instance's batch.
+     * of waiting for, or double-publishing, another instance's batch. The ORDER BY matches the index
+     * (status, next_attempt_at, id), so a batch never has to sort the whole backlog.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
-    @Query("select e from OutboxEvent e where e.status = :status and e.nextAttemptAt <= :now order by e.id")
+    @Query("""
+            select e from OutboxEvent e where e.status = :status and e.nextAttemptAt <= :now
+            order by e.nextAttemptAt, e.id
+            """)
     List<OutboxEvent> findDue(@Param("status") OutboxStatus status, @Param("now") Instant now, Limit limit);
 
     long countByStatus(OutboxStatus status);
