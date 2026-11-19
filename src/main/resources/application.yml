@@ -1,0 +1,53 @@
+# Default profile: MySQL + Redis (start them with `docker compose up -d`).
+# Run with no infrastructure at all: --spring.profiles.active=local
+spring:
+  application:
+    name: wallet-service
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/wallet?useSSL=false&allowPublicKeyRetrieval=true}
+    username: ${DB_USERNAME:wallet}
+    password: ${DB_PASSWORD:wallet}
+    hikari:
+      maximum-pool-size: 20
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none            # Flyway owns the schema (src/main/resources/db/migration)
+    properties:
+      hibernate:
+        order_updates: true     # flush UPDATEs in primary-key order: every transaction locks rows in the same order
+        jdbc:
+          time_zone: UTC
+        type:
+          preferred_instant_jdbc_type: TIMESTAMP
+
+server:
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+wallet:
+  supported-currencies: INR,USD
+  retry:
+    max-attempts: 10            # optimistic-lock retries per money movement
+  idempotency:
+    store: jpa                  # jpa | (dynamodb: planned adapter)
+    lease: 30s                  # how long an in-flight request owns its key before another may take over
+    ttl: 24h                    # how long a completed response is replayed
+  crypto:
+    provider: local             # local | (kms: planned adapter, master key stays in AWS KMS)
+    # DEVELOPMENT-ONLY master key (base64, 256-bit). Override with WALLET_MASTER_KEY; in AWS use KMS.
+    local-master-key: ${WALLET_MASTER_KEY:1QN5lCkQAMHdOQiIBd5faJumnfvknIZEoh30xPD+lIs=}
+    local-master-key-id: ${WALLET_MASTER_KEY_ID:local-dev-key-v1}
