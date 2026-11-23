@@ -131,8 +131,8 @@
                 <configuration>
                     <!-- On Windows, JDK 17 NIO selectors (used by Lettuce/Netty) create a Unix-domain socket in the
                          temp directory; where that fails ("Unable to establish loopback connection"), use target/.
-                         @{argLine} keeps the JaCoCo agent. -->
-                    <argLine>@{argLine} -Djdk.net.unixdomain.tmpdir=${project.build.directory}</argLine>
+                         @{argLine} keeps the JaCoCo agent; the quotes keep a project path with spaces in one argument. -->
+                    <argLine>@{argLine} "-Djdk.net.unixdomain.tmpdir=${project.build.directory}"</argLine>
                 </configuration>
             </plugin>
             <!-- Coverage report: target/site/jacoco/index.html -->
