@@ -7,7 +7,6 @@ requests are retried, run concurrently, or fail halfway.
 
 | | |
 |---|---|
-| **Design docs** | [High-level design](docs/HLD.md) · [Low-level design](docs/LLD.md) · [Design Q&A](docs/DESIGN-QA.md) |
 | **Stack** | Java 17, Spring Boot 3.5, Spring Data JPA, MySQL 8.4 (H2 in tests), Redis 7.4, Flyway, Micrometer, springdoc |
 | **Tests** | 131 service tests (92 % line coverage) + 19 alert-Lambda tests; no Docker or AWS account needed |
 | **Measured** | ~2,800–4,100 transfers/s warm, p99 48–86 ms, on one laptop instance ([details](load-test/RESULTS.md)) |
@@ -63,8 +62,8 @@ flowchart LR
 ```
 
 The target AWS deployment (API Gateway, ALB, EC2 Auto Scaling in a private VPC, RDS Multi-AZ with a
-read replica, ElastiCache, DynamoDB, SNS/SQS/Lambda, KMS, IAM, CloudWatch) is drawn and explained in
-the [HLD](docs/HLD.md#4-architecture); what is built versus designed is listed [below](#status).
+read replica, ElastiCache, DynamoDB, SNS/SQS/Lambda, KMS, IAM, CloudWatch) is designed but not
+deployed; what is built versus designed is listed [below](#status).
 
 ## Measured results
 
@@ -116,7 +115,8 @@ export WALLET_KMS_KEY_ID=alias/wallet-card-vault          # region and credentia
 ```
 
 The DynamoDB table `wallet-idempotency-keys` needs partition key `pk` (String) and TTL on
-`expiresAt`; the IAM permissions are in [HLD §11](docs/HLD.md#11-security).
+`expiresAt`. The service's IAM role needs `dynamodb:PutItem`, `GetItem`, `UpdateItem` and `DeleteItem`
+on that table, `sns:Publish` on the topic, and `kms:GenerateDataKey` and `kms:Decrypt` on the key.
 
 ### Try it
 
@@ -161,7 +161,7 @@ No Docker or external services: JPA tests use H2 in MySQL mode with the real Fly
 the Redis rate limiter's Lua script runs against [jedis-mock](https://github.com/fppt/jedis-mock), a
 Redis server written in Java. No AWS account either: the DynamoDB, SNS and KMS adapters are tested
 against mocked SDK clients, and also through the real SDK against a local HTTP stub that checks the
-wire format and error parsing. What each test class proves: [LLD §15](docs/LLD.md#15-testing-strategy).
+wire format and error parsing.
 
 ## Load test
 
@@ -188,7 +188,6 @@ src/main/resources/db/migration/   Flyway schema (V1–V4)
 src/main/resources/ratelimit/      token_bucket.lua
 alert-lambda/                      SQS-triggered Lambda: alerts from wallet events (separate Maven project)
 load-test/                         LoadTest.java and RESULTS.md
-docs/                              HLD.md, LLD.md, DESIGN-QA.md
 ```
 
 The AWS adapters live next to the local implementations they replace: `DynamoDbIdempotencyStore` in
@@ -204,7 +203,7 @@ are created in `config/AwsConfig`.
 | Redis token-bucket rate limiter, transactional outbox + relay, read-replica routing, metrics | Implemented and tested |
 | DynamoDB idempotency store, SNS event publisher, KMS data-key provider (AWS SDK for Java v2) | Implemented and tested (mocked SDK clients + real SDK calls to a local HTTP stub); **not deployed**, never run against AWS |
 | Lambda alert consumer ([`alert-lambda/`](alert-lambda/README.md)) | Implemented and tested; **not deployed**; alerts are logged, not yet sent by SES / SMS |
-| AWS deployment: VPC, API Gateway, ALB, EC2 Auto Scaling, RDS Multi-AZ + replica, ElastiCache, DynamoDB tables, SNS/SQS, IAM, CloudWatch alarms | Designed ([HLD](docs/HLD.md)), not deployed |
+| AWS deployment: VPC, API Gateway, ALB, EC2 Auto Scaling, RDS Multi-AZ + replica, ElastiCache, DynamoDB tables, SNS/SQS, IAM, CloudWatch alarms | Designed, not deployed |
 | Real UPI PSP / card acquirer, payment reconciliation job, settlement-account sharding | Future work |
 
 ## Troubleshooting

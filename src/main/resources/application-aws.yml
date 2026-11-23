@@ -1,6 +1,6 @@
 # The AWS deployment: --spring.profiles.active=aws switches every adapter to its AWS implementation.
 # Needs WALLET_EVENTS_TOPIC_ARN and WALLET_KMS_KEY_ID (and the database settings); region and
-# credentials come from the EC2 instance. Table, topic and key: docs/HLD.md section 11.
+# credentials come from the EC2 instance. Table, topic, key and IAM permissions: see the README.
 wallet:
   idempotency:
     store: dynamodb             # DynamoDbIdempotencyStore
