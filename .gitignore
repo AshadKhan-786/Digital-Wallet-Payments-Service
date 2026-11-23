@@ -18,3 +18,6 @@ target/
 
 # Local secrets
 .env
+
+# Design docs and study notes are kept locally, not published
+docs/
