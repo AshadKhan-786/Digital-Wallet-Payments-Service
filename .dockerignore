@@ -1,0 +1,12 @@
+# Only pom.xml and src/ are needed to build the service image.
+target/
+alert-lambda/
+load-test/
+docs/
+.git/
+.github/
+.idea/
+.vscode/
+*.iml
+*.log
+.env

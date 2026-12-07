@@ -1,7 +1,25 @@
-# Local infrastructure for the default profile:  docker compose up -d
-# The service itself runs with ./mvnw spring-boot:run (or from the IDE).
+# The whole stack in containers:          docker compose up -d --build
+#   wallet-service on http://localhost:8080, MySQL 8.4 and Redis 7.4.
+# Only the infrastructure (run the service from the IDE or with ./mvnw spring-boot:run):
+#                                         docker compose up -d mysql redis
 # No Docker? Run with the 'local' profile instead (in-memory H2 + in-memory rate limiter).
 services:
+  app:
+    build: .
+    image: wallet-service:local
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/wallet?useSSL=false&allowPublicKeyRetrieval=true
+      DB_USERNAME: wallet
+      DB_PASSWORD: wallet
+      REDIS_HOST: redis
+    ports:
+      - "8080:8080"
+
   mysql:
     image: mysql:8.4
     environment:
@@ -22,6 +40,10 @@ services:
     image: redis:7.4-alpine
     ports:
       - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
 
 volumes:
   mysql-data:
