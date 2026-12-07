@@ -27,6 +27,14 @@ public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, Long> 
                                      @Param("to") Instant to,
                                      Pageable pageable);
 
+    /** The latest entries of an account, newest first (the payments-ops agent's transaction history). */
+    @Query("""
+            select e from LedgerEntry e join fetch e.transaction
+            where e.accountId = :accountId
+            order by e.createdAt desc, e.id desc
+            """)
+    List<LedgerEntry> findLatest(@Param("accountId") long accountId, Pageable pageable);
+
     // ---- Integrity checks (full scans: run them on a schedule against a read replica) ----
 
     /** Total credits minus total debits over the whole ledger. Double-entry means this is always 0. */

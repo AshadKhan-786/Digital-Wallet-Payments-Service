@@ -9,6 +9,12 @@ public final class ApiHeaders {
      */
     public static final String USER_ID = "X-User-Id";
 
+    /**
+     * Id of the operator calling an /api/v1/admin endpoint (in production: from the operations SSO,
+     * set by the internal gateway). Recorded in the audit log with every refund decision.
+     */
+    public static final String OPERATOR_ID = "X-Operator-Id";
+
     /** Client-chosen key that makes a POST safe to retry (see the idempotency package). */
     public static final String IDEMPOTENCY_KEY = "Idempotency-Key";
 

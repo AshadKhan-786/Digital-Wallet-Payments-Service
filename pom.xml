@@ -23,6 +23,8 @@
         <jedis-mock.version>1.1.21</jedis-mock.version>
         <jacoco.version>0.8.13</jacoco.version>
         <aws-sdk.version>2.57.8</aws-sdk.version>
+        <!-- Spring AI 1.1.x is the line for Spring Boot 3.5 (2.x needs Boot 4) -->
+        <spring-ai.version>1.1.8</spring-ai.version>
         <!-- The versions the AWS SDK's default HTTP client (apache5-client) declares; Spring Boot's dependency
              management would otherwise downgrade them to 5.5.x / 5.3.x. Nothing else in the service uses them. -->
         <httpclient5.version>5.6.4</httpclient5.version>
@@ -36,6 +38,13 @@
                 <groupId>software.amazon.awssdk</groupId>
                 <artifactId>bom</artifactId>
                 <version>${aws-sdk.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.springframework.ai</groupId>
+                <artifactId>spring-ai-bom</artifactId>
+                <version>${spring-ai.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
@@ -75,6 +84,13 @@
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
             <version>${springdoc.version}</version>
+        </dependency>
+
+        <!-- Payments-ops agent: an MCP server (Model Context Protocol, streamable HTTP at /mcp) that
+             exposes ledger tools to an LLM client. See the opsagent package. -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-mcp-server-webmvc</artifactId>
         </dependency>
 
         <!-- AWS adapters, each off unless its switch is set: wallet.idempotency.store=dynamodb,

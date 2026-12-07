@@ -3,6 +3,8 @@ package com.ashadkhan.wallet.payment;
 import java.math.BigDecimal;
 import java.time.Instant;
 
+import com.ashadkhan.wallet.common.ApiException;
+import com.ashadkhan.wallet.common.ErrorCode;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -61,6 +63,10 @@ public class Payment {
     @Column(name = "ledger_transaction_id")
     private Long ledgerTransactionId;
 
+    /** Sum of the COMPLETED refunds of this payment; never more than {@link #amount}. */
+    @Column(name = "refunded_amount", nullable = false, precision = 19, scale = 2)
+    private BigDecimal refundedAmount;
+
     @Version
     private long version;
 
@@ -83,6 +89,7 @@ public class Payment {
         payment.amount = request.amount();
         payment.currency = request.currency();
         payment.destinationWalletId = request.destinationWalletId();
+        payment.refundedAmount = BigDecimal.ZERO.setScale(2);
         payment.createdAt = now;
         payment.updatedAt = now;
         return payment;
@@ -105,6 +112,33 @@ public class Payment {
         this.gatewayReference = gatewayReference;
         this.failureReason = reason == null ? null : reason.substring(0, Math.min(reason.length(), 255));
         this.updatedAt = now;
+    }
+
+    /**
+     * Records a refund as it is posted to the ledger. The payment's version check serialises refunds of
+     * the same payment, so two approvals at the same moment can never refund more than was paid.
+     */
+    public void recordRefund(BigDecimal refund, Instant now) {
+        requireRefundable(refund);
+        this.refundedAmount = refundedAmount.add(refund);
+        this.updatedAt = now;
+    }
+
+    /** Throws unless this payment SUCCEEDED and still has at least {@code refund} left to refund. */
+    public void requireRefundable(BigDecimal refund) {
+        if (status != PaymentStatus.SUCCEEDED) {
+            throw new ApiException(ErrorCode.REFUND_NOT_ALLOWED,
+                    "Payment " + id + " is " + status + "; only a SUCCEEDED payment can be refunded");
+        }
+        if (refund.compareTo(refundableAmount()) > 0) {
+            throw new ApiException(ErrorCode.REFUND_EXCEEDS_PAYMENT, "Payment " + id + " has only "
+                    + currency + " " + refundableAmount().toPlainString() + " left to refund");
+        }
+    }
+
+    /** What is left to refund: the amount minus the completed refunds. */
+    public BigDecimal refundableAmount() {
+        return amount.subtract(refundedAmount);
     }
 
     private void requirePending() {
@@ -163,6 +197,10 @@ public class Payment {
 
     public Long getLedgerTransactionId() {
         return ledgerTransactionId;
+    }
+
+    public BigDecimal getRefundedAmount() {
+        return refundedAmount;
     }
 
     public Instant getCreatedAt() {

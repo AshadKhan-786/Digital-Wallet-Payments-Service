@@ -28,6 +28,20 @@ spring:
       timeout: 200ms            # a slow Redis must not slow every request; the limiter fails open
       repositories:
         enabled: false          # Redis is used for rate limiting only, not as a Spring Data store
+  # Payments-ops agent: an MCP server (streamable HTTP) at /mcp, for any LLM client that speaks MCP.
+  # Tools and prompt: com.ashadkhan.wallet.opsagent. Like /api/v1/admin, it belongs on the internal
+  # network only; the agent can read and request refunds, never move money.
+  ai:
+    mcp:
+      server:
+        name: wallet-payments-ops
+        version: 0.1.0
+        type: SYNC
+        protocol: STREAMABLE
+        instructions: >-
+          Tools for a digital wallet's payments operations: look up balances, ledger history and payments,
+          find failed or duplicate payments, and request refunds. A refund request needs a human operator's
+          approval before any money moves. Every tool call is audit-logged.
 
 server:
   shutdown: graceful
