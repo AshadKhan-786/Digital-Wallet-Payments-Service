@@ -1,10 +1,10 @@
 # Wallet alert Lambda
 
-An SQS-triggered AWS Lambda function that turns the wallet service's events into alerts. It is a
+An SQS-triggered AWS Lambda function that turns the wallet service's events into receipts and alerts. It is a
 separate Maven project with no Spring (a small jar starts fast) and it shares no classes with the
 service: it reads the event JSON fields it needs, so the service can add fields without breaking it.
 
-**Status: implemented and unit-tested; not deployed.** Alerts are written to CloudWatch Logs as JSON
+**Status: implemented and unit-tested; not deployed.** Receipts and alerts are written to CloudWatch Logs as JSON
 lines (`LoggingAlertSender`); sending them by SES email or SNS SMS is one more `AlertSender`.
 
 ```mermaid
@@ -13,11 +13,22 @@ flowchart LR
     topic -->|"filter: eventType<br/>raw message delivery"| queue["SQS alerts queue"]
     queue -->|"batches of up to 10"| fn["AlertHandler"]
     fn <-->|"seen this eventId?"| ddb[("DynamoDB<br/>processed event ids, TTL 14 days")]
-    fn --> logs["Alerts as JSON lines<br/>(CloudWatch Logs)"]
+    fn --> logs["Receipts and alerts as JSON lines<br/>(CloudWatch Logs)"]
     queue -.->|"after 5 failed receives"| dlq["Dead-letter queue"]
 ```
 
-## What it decides (`AlertRules`)
+## Receipts (`ReceiptRules`)
+
+| Event | Receipt |
+|---|---|
+| `TRANSFER_COMPLETED` | `TRANSFER_RECEIPT` to the sender (amount, both wallets, balance after); `MONEY_RECEIVED` to the recipient |
+| `PAYMENT_SUCCEEDED` | `PAYMENT_RECEIPT` to the payer, with the masked instrument |
+| `REFUND_COMPLETED` | `REFUND_RECEIPT` to the customer whose payment was refunded |
+
+A failed payment gets no receipt. The events come from the service's transactional outbox, so a
+receipt is only ever sent for money that actually moved.
+
+## Alerts (`AlertRules`)
 
 | Event | Condition | Alert |
 |---|---|---|
@@ -51,7 +62,7 @@ Thresholds are per currency, and amounts are read as `BigDecimal`, never `double
 - Runtime `java17` (or `java21`); handler `com.ashadkhan.wallet.alert.AlertHandler::handleRequest`;
   artifact `target/wallet-alert-lambda.jar` (all dependencies shaded in).
 - SNS subscription of the alerts queue: `RawMessageDelivery = true` (the handler reads the event id and
-  type from SQS message attributes) and filter policy `{"eventType": ["TRANSFER_COMPLETED", "PAYMENT_FAILED"]}`.
+  type from SQS message attributes) and filter policy `{"eventType": ["TRANSFER_COMPLETED", "PAYMENT_SUCCEEDED", "PAYMENT_FAILED", "REFUND_COMPLETED"]}`.
 - Event source mapping: batch size 10, `FunctionResponseTypes = ["ReportBatchItemFailures"]`.
 - Queue: visibility timeout at least 6 × the function timeout (AWS guidance); redrive policy
   `maxReceiveCount = 5` to a dead-letter queue, with a CloudWatch alarm on its depth.
@@ -63,6 +74,6 @@ Thresholds are per currency, and amounts are read as `BigDecimal`, never `double
 From the repository root (the service's Maven wrapper works for this project too):
 
 ```bash
-./mvnw -f alert-lambda/pom.xml test       # 19 tests, no AWS account needed
+./mvnw -f alert-lambda/pom.xml test       # 24 tests, no AWS account needed
 ./mvnw -f alert-lambda/pom.xml package    # target/wallet-alert-lambda.jar
 ```

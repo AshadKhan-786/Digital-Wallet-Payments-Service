@@ -13,7 +13,8 @@ import com.amazonaws.services.lambda.runtime.events.SQSEvent;
 import com.amazonaws.services.lambda.runtime.events.SQSEvent.SQSMessage;
 
 /**
- * Lambda function on the alerts queue: SNS topic wallet-events -> SQS -> this handler.
+ * Lambda function on the alerts queue: SNS topic wallet-events -> SQS -> this handler. For each event
+ * it sends the customer's receipts ({@link ReceiptRules}) and any alerts ({@link AlertRules}).
  * <ul>
  *   <li><b>Duplicates.</b> An event whose id was already handled is dropped. The id is recorded only
  *       after the alerts were sent, so a crash in between repeats an alert rather than losing it: a
@@ -28,6 +29,7 @@ public class AlertHandler implements RequestHandler<SQSEvent, SQSBatchResponse> 
 
     private final ProcessedEvents processedEvents;
     private final AlertRules rules;
+    private final ReceiptRules receipts;
     private final AlertSender sender;
 
     /** Called by the Lambda runtime once per execution environment; later invocations reuse the clients. */
@@ -36,13 +38,14 @@ public class AlertHandler implements RequestHandler<SQSEvent, SQSBatchResponse> 
     }
 
     AlertHandler(Map<String, String> env) {
-        this(DynamoDbProcessedEvents.fromEnvironment(env), AlertRules.fromEnvironment(env),
+        this(DynamoDbProcessedEvents.fromEnvironment(env), AlertRules.fromEnvironment(env), new ReceiptRules(),
                 new LoggingAlertSender(System.out));
     }
 
-    AlertHandler(ProcessedEvents processedEvents, AlertRules rules, AlertSender sender) {
+    AlertHandler(ProcessedEvents processedEvents, AlertRules rules, ReceiptRules receipts, AlertSender sender) {
         this.processedEvents = processedEvents;
         this.rules = rules;
+        this.receipts = receipts;
         this.sender = sender;
     }
 
@@ -67,6 +70,7 @@ public class AlertHandler implements RequestHandler<SQSEvent, SQSBatchResponse> 
             logger.log("Event " + event.eventId() + " was already handled; dropped the duplicate");
             return;
         }
+        receipts.decide(event).forEach(sender::send);
         rules.decide(event).forEach(sender::send);
         processedEvents.add(event.eventId());
     }

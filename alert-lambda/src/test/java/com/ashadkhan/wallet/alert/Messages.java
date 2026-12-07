@@ -30,6 +30,18 @@ final class Messages {
                 .formatted(gatewayReference);
     }
 
+    /** A PAYMENT_SUCCEEDED event body (PaymentCompletedEvent). */
+    static String succeededPayment() {
+        return """
+                {"paymentId":89,"status":"SUCCEEDED","method":"UPI","payerCustomerId":42,"destinationWalletId":7,                "amount":250.00,"currency":"INR","instrument":"upi:a***@okbank","gatewayReference":"UPI123456",                "failureReason":null,"occurredAt":"2026-11-19T10:17:00Z"}""";
+    }
+
+    /** A REFUND_COMPLETED event body, exactly as the service serialises RefundCompletedEvent. */
+    static String completedRefund() {
+        return """
+                {"refundId":3,"paymentId":89,"customerId":42,"walletId":7,"amount":100.00,"currency":"INR",                "approvedBy":"ops-priya","occurredAt":"2026-11-20T09:00:00Z"}""";
+    }
+
     static SQSMessage message(String eventId, String eventType, String body) {
         SQSMessage message = new SQSMessage();
         message.setMessageId("msg-" + eventId);
@@ -37,7 +49,7 @@ final class Messages {
         message.setMessageAttributes(Map.of(
                 "eventId", attribute(eventId),
                 "eventType", attribute(eventType),
-                "aggregateType", attribute(eventType.startsWith("PAYMENT") ? "payment" : "transfer")));
+                "aggregateType", attribute(eventType.split("_")[0].toLowerCase())));
         return message;
     }
 

@@ -27,15 +27,17 @@ class AlertHandlerTest {
     private final InMemoryProcessedEvents processed = new InMemoryProcessedEvents();
     private final RecordingSender sender = new RecordingSender();
     private final RecordingLogger logger = new RecordingLogger();
-    private final AlertHandler handler = new AlertHandler(processed, AlertRules.fromEnvironment(Map.of()), sender);
+    private final AlertHandler handler = new AlertHandler(processed, AlertRules.fromEnvironment(Map.of()),
+            new ReceiptRules(), sender);
 
     @Test
-    void sendsTheAlertsThenRecordsTheEvent() {
+    void sendsTheReceiptsAndAlertsThenRecordsTheEvent() {
         SQSBatchResponse response = handler.handleRequest(batch(largeTransfer("17")), context());
 
         assertThat(response.getBatchItemFailures()).isEmpty();
-        assertThat(sender.sent).extracting(Alert::type, Alert::eventId)
-                .containsExactly(tuple(AlertType.LARGE_TRANSFER, "17"));
+        assertThat(sender.sent).extracting(Alert::type, Alert::customerId)
+                .containsExactly(tuple(AlertType.TRANSFER_RECEIPT, 42L), tuple(AlertType.MONEY_RECEIVED, 43L),
+                        tuple(AlertType.LARGE_TRANSFER, 42L));
         assertThat(processed.ids).containsExactly("17");
     }
 
@@ -44,7 +46,7 @@ class AlertHandlerTest {
         handler.handleRequest(batch(largeTransfer("17"), largeTransfer("17")), context()); // twice in one batch
         handler.handleRequest(batch(largeTransfer("17")), context());                       // and again later
 
-        assertThat(sender.sent).hasSize(1);
+        assertThat(sender.sent).as("one event's receipts and alert, sent once").hasSize(3);
         assertThat(logger.lines).filteredOn(line -> line.contains("already handled")).hasSize(2);
     }
 
@@ -57,7 +59,7 @@ class AlertHandlerTest {
 
         assertThat(response.getBatchItemFailures()).extracting(BatchItemFailure::getItemIdentifier)
                 .containsExactly("msg-18"); // SQS redelivers only this one
-        assertThat(sender.sent).extracting(Alert::eventId).containsExactly("17", "19");
+        assertThat(sender.sent).extracting(Alert::eventId).containsOnly("17", "19");
         assertThat(processed.ids).containsExactlyInAnyOrder("17", "19"); // so the retry is not dropped
     }
 
